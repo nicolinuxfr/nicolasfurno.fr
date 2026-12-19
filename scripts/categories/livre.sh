@@ -142,9 +142,6 @@ query=$("$article_gum_bin" input --header 'Quel livre ?' --width 60) || article_
 [[ -n $query ]] || article_die 'Le titre est obligatoire.'
 rows=$("$services_dir/bnf.sh" search "$query" 2>/dev/null || true)
 catalog=bnf
-# Le SRU BnF peut renvoyer des notices ne partageant qu'une partie de la
-# requête. Conserver toutefois les correspondances trouvées via l'auteur.
-rows=$(print -r -- "$rows" | book_filter_catalog_rows "$query" | book_sort_catalog_rows)
 if [[ -z $rows ]]; then
   rows=$("$services_dir/openlibrary.sh" search "$query" 2>/dev/null || true)
   catalog=openlibrary

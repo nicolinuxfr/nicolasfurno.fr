@@ -2,6 +2,7 @@
 set -euo pipefail
 script_dir=${0:A:h}
 source "$script_dir/../lib/network.sh"
+source "$script_dir/../lib/book.sh"
 
 # Client minimal du SRU BnF. Les sorties sont volontairement normalisées afin
 # que le reste du site ne dépende pas du vocabulaire UNIMARC.
@@ -182,11 +183,21 @@ xml_saga_volumes() {
 case ${1:-} in
   search)
     shift
-    # La saisie peut contenir un auteur en plus du titre (par exemple
-    # « sanderson voie des rois »). Une recherche limitée au champ titre ne
-    # trouve alors aucune notice et provoque un repli trompeur vers l'édition
-    # originale dans les catalogues internationaux.
-    bnf_request dublincore "bib.anywhere all \"$*\"" | xml_search_rows
+    query=$*
+    isbn=${query//[- ]/}
+    if [[ $isbn =~ '^[0-9]{13}$' ]]; then
+      bnf_request dublincore "bib.anywhere all \"$isbn\"" | xml_search_rows \
+        | /usr/bin/awk -F '\t' -v isbn="$isbn" '$6 == "ISBN " isbn'
+    else
+      # Le titre est plus sélectif que bib.anywhere, qui peut noyer les
+      # rééditions pertinentes parmi les premières notices retournées.
+      rows=$(bnf_request dublincore "bib.title all \"$query\"" 100 | xml_search_rows | book_filter_catalog_rows "$query" || true)
+      if [[ -z $rows ]]; then
+        # Une saisie peut aussi contenir le nom de l’auteur ou de l’éditeur.
+        rows=$(bnf_request dublincore "bib.anywhere all \"$query\"" 100 | xml_search_rows | book_filter_catalog_rows "$query")
+      fi
+      print -r -- "$rows" | book_sort_catalog_rows
+    fi
     ;;
   record)
     [[ -n ${2:-} ]] || exit 2

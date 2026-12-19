@@ -5,7 +5,6 @@ script_dir=${0:A:h}
 repo_root=${ARTICLE_ROOT:-${script_dir:h}}
 source "$script_dir/lib/network.sh"
 source "$script_dir/lib/article.sh"
-source "$script_dir/lib/book.sh"
 source "$script_dir/lib/movie.sh"
 jq_bin=${commands[jq]:-}
 [[ -n $jq_bin ]] || { print '{"ok":false,"error":{"code":"missing_dependency","message":"jq est manquant."}}'; exit 1; }
@@ -56,7 +55,6 @@ search_rows() {
     serie) rows=$("$script_dir/services/tmdb-tv.sh" search "$query") ;;
     livre)
       rows=$("$script_dir/services/bnf.sh" search "$query" 2>/dev/null || true)
-      rows=$(print -r -- "$rows" | book_filter_catalog_rows "$query" | book_sort_catalog_rows)
       [[ -n $rows ]] || rows=$("$script_dir/services/openlibrary.sh" search "$query" 2>/dev/null || true)
       [[ -n $rows ]] || rows=$("$script_dir/services/googlebooks.sh" search "$query" 2>/dev/null || true)
       ;;

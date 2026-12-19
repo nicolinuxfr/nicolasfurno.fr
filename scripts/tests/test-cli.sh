@@ -16,6 +16,10 @@ response=$(print '{}' | ARTICLE_ROOT="$project" "$scripts_dir/article-cli.sh" ca
 [[ $(print -r -- "$response" | jq -r '.data[0].id') == film ]]
 [[ $(print -r -- "$response" | jq -r '.data[] | select(.id == "spectacle") | .label') == Spectacles ]]
 
+response=$(print '{"category":"livre","query":"978-2-7556-7313-5"}' | \
+  BNF_FIXTURE_DIR="$test_dir/fixtures" ARTICLE_ROOT="$project" "$scripts_dir/article-cli.sh" search)
+print -r -- "$response" | jq -e '.ok and (.data | length == 1 and .[0].id == "ark:/12148/cb474194687@9782755673135" and (.[0].label | contains("ISBN 9782755673135")))' >/dev/null
+
 before=$(/usr/bin/find "$project" -type f -print | /usr/bin/sort)
 response=$(print '{"category":"spectacle","title":"Titre de test"}' | ARTICLE_ROOT="$project" "$scripts_dir/article-cli.sh" prepare)
 [[ $(print -r -- "$response" | jq -r '.data.suggestedSlug') == titre-test ]]

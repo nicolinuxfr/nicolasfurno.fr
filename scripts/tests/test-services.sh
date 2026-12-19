@@ -27,8 +27,10 @@ print -r -- "$original_date" | jq -e '.publishedDate == "2026"' >/dev/null
 # Les assertions portent sur le contrat normalisé de chaque service : nombre de
 # colonnes, types, identifiants et champs requis. Le contenu éditorial des
 # fixtures n’est volontairement pas testé.
-bnf_rows=$("$scripts_dir/services/bnf.sh" search test)
+bnf_rows=$("$scripts_dir/services/bnf.sh" search 'Fourth wing')
+[[ -n $bnf_rows ]]
 print -r -- "$bnf_rows" | /usr/bin/awk -F '\t' 'NF != 6 { exit 1 }'
+[[ $("$scripts_dir/services/bnf.sh" search '978-2-7556-7313-5') == "$bnf_rows" ]]
 bnf_meta=$("$scripts_dir/services/bnf.sh" record fixture)
 print -r -- "$bnf_meta" | jq -e '
   (.bnfId | test("^cb[0-9a-z]+$"))
