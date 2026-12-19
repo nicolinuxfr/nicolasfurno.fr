@@ -65,6 +65,24 @@ print -r -- "$google_meta" | jq -e --arg id "$google_id" '
   and (.pageCount | type == "number" and . > 0)
   and (.isbn13 | test("^[0-9]{13}$"))' >/dev/null
 
+# Le site de l’éditeur expose une couverture originale liée à l’ISBN.
+/bin/mkdir -p "$temporary/livredepoche"
+cat > "$temporary/livredepoche/products.xml" <<'XML'
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://www.livredepoche.com/livre/le-livre-des-radieux-volume-2-les-archives-de-roshar-tome-2-9782253820192/</loc></url>
+</urlset>
+XML
+cat > "$temporary/livredepoche/book.html" <<'HTML'
+<meta property="og:image" content="https://media.hachette.fr/fit-in/500x500/imgArticle/9782253820192-001-X.jpeg">
+<script type="application/ld+json">{"@graph":[{"@type":"Book","isbn":"9782253820185","image":"https://media.hachette.fr/imgArticle/9782253820185-001-X.jpeg"},{"@type":"Book","isbn":"9782253820192","image":"https://media.hachette.fr/imgArticle/9782253820192-001-X.jpeg"}]}</script>
+HTML
+cover=$(LIVREDEPOCHE_FIXTURE_DIR="$temporary/livredepoche" "$scripts_dir/services/livredepoche.sh" 9782253820192)
+[[ $cover == 'https://media.hachette.fr/imgArticle/9782253820192-001-X.jpeg' ]]
+if LIVREDEPOCHE_FIXTURE_DIR="$temporary/livredepoche" "$scripts_dir/services/livredepoche.sh" 9782253820185; then
+  print -u2 'La couverture d’un ISBN absent du sitemap aurait dû être refusée.'
+  exit 1
+fi
+
 [[ $("$scripts_dir/services/wikidata.sh" match 'Personne Test') == Q100 ]]
 [[ -z $("$scripts_dir/services/wikidata.sh" match 'Personne absente') ]]
 print -r -- '{"search":[{"id":"Q100","label":"Homonyme"},{"id":"Q101","label":"Homonyme"}]}' > "$temporary/wikidata/search.json"

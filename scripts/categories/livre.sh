@@ -9,8 +9,20 @@ source "$lib_dir/saga.sh"
 article_require_tools
 
 book_cover() {
-  local meta=$1 target=$2 image=$3 isbn query response http_status cover key=${HUGO_GOOGLE_BOOKS:-}
+  local meta=$1 target=$2 image=$3 isbn publisher query response http_status cover key=${HUGO_GOOGLE_BOOKS:-}
   isbn=$(print -r -- "$meta" | jq -r '.isbn13 // empty')
+  publisher=$(print -r -- "$meta" | jq -r '.publisher // empty | ascii_downcase')
+  if [[ -n $isbn && $publisher == *'livre de poche'* ]]; then
+    print 'Recherche de la couverture auprès du Livre de Poche…'
+    cover=$("$services_dir/livredepoche.sh" "$isbn" 2>/dev/null || true)
+    if [[ -n $cover ]] && network_curl --fail --silent --show-error --location --remove-on-error \
+      --connect-timeout 4 --max-time 20 "$cover" --output "$target/$image" 2>/dev/null; then
+      if [[ $(/usr/bin/file -b --mime-type "$target/$image") == image/jpeg ]]; then
+        return 0
+      fi
+      /bin/rm -f -- "$target/$image"
+    fi
+  fi
   query=${isbn:+isbn:$isbn}
   [[ -n $query ]] || query=$(print -r -- "$meta" | jq -r '"intitle:" + .title')
   print 'Recherche de la couverture…'
