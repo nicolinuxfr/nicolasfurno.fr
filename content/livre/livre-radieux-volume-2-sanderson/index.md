@@ -1,6 +1,6 @@
 ---
 title: "*Le livre des radieux, volume 2*, Brandon Sanderson"
-date: 2026-12-19T21:03:00+01:00
+date: 2026-12-20T14:48:00+01:00
 id: isbn:9782253820192
 sagas: "Les Archives de Roshar"
 sagas_weight: 4
