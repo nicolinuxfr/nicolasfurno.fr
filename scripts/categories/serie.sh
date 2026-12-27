@@ -116,6 +116,11 @@ series_generate() {
     done
     series_compact_seasons "${season_files[@]}" > "$stage/seasons.json"
     poster_paths=($(jq -r '.poster_path // empty' "$stage/meta.json"))
+    # Pour une série à saison unique, son affiche représente aussi toute la série.
+    if (( ${#season_files} == 1 )); then
+      poster_paths+=($(jq -r '.poster_path // empty' "$season_files[1]"))
+      poster_paths+=($(jq -r --argjson number "$season_numbers[1]" '.seasons[] | select(.season_number == $number) | .poster_path // empty' "$stage/meta.json"))
+    fi
   else
     image_basename="$image_basename-$selection"
     for (( number = season_start; number <= season_end; number++ )); do

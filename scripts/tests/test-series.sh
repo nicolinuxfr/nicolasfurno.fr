@@ -41,6 +41,19 @@ jq -e '
 ' "${whole:h}/seasons.json" >/dev/null
 ! /usr/bin/grep -q '^saison:' "$whole"
 
+# Une série à saison unique peut utiliser l'affiche de sa saison si celle de
+# la série est trop petite.
+jq '.seasons |= map(select(.season_number == 1))' "$project/fixtures/series-42.json" > "$project/fixtures/series-42.tmp"
+/bin/mv "$project/fixtures/series-42.tmp" "$project/fixtures/series-42.json"
+/usr/bin/sips -s format jpeg -z 900 900 "$scripts_dir/../themes/nicolasfurno/static/img/icon-512.png" \
+  --out "$project/fixtures/image-poster.jpg" >/dev/null
+single=$(
+  "$scripts_dir/categories/serie.sh" generate --root "$project" --id 42 --network 'Test TV' \
+    --slug 'serie-saison-unique' --seasons all
+)
+single_poster_width=$(/usr/bin/sips -g pixelWidth "${single:h}/serie-test.jpg" | /usr/bin/awk '/pixelWidth/ {print $2}')
+[[ "$single_poster_width" == 1000 ]]
+
 first=$(
   "$scripts_dir/categories/serie.sh" generate --root "$project" --id 42 --network 'Test TV' \
     --slug 'serie-test' --seasons 1
