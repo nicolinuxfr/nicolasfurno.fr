@@ -70,6 +70,7 @@ enableGitInfo = true
   pages = '/:contentbasename/'
 
 [params]
+  amazonTag = 'leblogdenic07-21'
   description = 'Critiques de films, de séries, d’albums, de livres… et tout ce que je veux écrire.'
   title = 'Le blog de Nicolas Furno'
 

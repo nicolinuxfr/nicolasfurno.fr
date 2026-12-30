@@ -237,6 +237,27 @@ extra=$'id: '"$id"$'\n'
 [[ -z $saga_meta ]] || extra+="$saga_meta"$'\n'
 file=$(article_create livre "$slug" "$title" "$extra")
 [[ -n $country ]] && article_set_frontmatter "$file" pays "${(L)country}"
+# Un ASIN vérifié peut être fourni pour les éditions absentes du comparateur.
+isbn=$(print -r -- "$meta" | jq -r '.isbn13 // empty')
+asin=${AMAZON_ASIN:-}
+if [[ -z $asin && $isbn =~ '^979[0-9]{10}$' ]]; then
+  asin=$(curl -fsSL --max-time 6 "https://www.chasse-aux-livres.fr/prix/$isbn" 2>/dev/null |
+    grep -Eo "/prix/B[A-Z0-9]{9}/[a-z0-9-]*-$isbn([^0-9]|$)" |
+    cut -d/ -f3 | sort -u || true)
+  if [[ -z $asin ]]; then
+    fiche=$(curl -fsSL --max-time 6 "https://www.livres-cinema.info/recherche/?req=$isbn" 2>/dev/null || true)
+    if [[ $fiche == *"property=\"book:isbn\" content=\"$isbn\""* ]]; then
+      # Les miniatures des livres associés utilisent aussi des ASIN.
+      asin=$(print -r -- "$fiche" | grep -Eo '/cover/a/B[A-Z0-9]{9}\.jpg' |
+        cut -d/ -f4 | cut -d. -f1 | sort -u || true)
+    fi
+  fi
+fi
+if [[ $asin =~ '^[A-Z0-9]{10}$' ]]; then
+  meta=$(print -r -- "$meta" | jq -c --arg asin "$asin" '.amazonAsin = $asin')
+elif [[ $isbn != 978* ]]; then
+  print -u2 "ASIN introuvable : recherche Amazon utilisée. Tu peux ajouter amazonAsin dans meta.json."
+fi
 target=${file:h}; print -r -- "$meta" | jq -S . > "$target/meta.json"
 image="$(print -rn -- "$name" | "$lib_dir/slugify.pl" propose).jpg"
 book_cover "$meta" "$target" "$image"
