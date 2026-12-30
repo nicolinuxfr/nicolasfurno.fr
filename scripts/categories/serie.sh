@@ -51,8 +51,8 @@ series_generate() {
   local skip_image=false minimum_width=${TMDB_MIN_POSTER_WIDTH:-1000}
   local whole=false season_start=0 season_end=0
   local slug target stage created=false name image_basename title season_line extra metadata_tmp
-  local number season_file poster_path extension candidate width image_saved
-  local -a season_files season_numbers poster_paths attempted_paths
+  local number season_file poster_path extension candidate width image_saved phase original_language
+  local -a season_files season_numbers poster_paths attempted_paths initial_paths
 
   while (( $# > 0 )); do
     case "$1" in
@@ -135,18 +135,43 @@ series_generate() {
 
   if ! $skip_image; then
     image_saved=false
-    for poster_path in "${poster_paths[@]}"; do
-      [[ -n $poster_path && ${attempted_paths[(Ie)$poster_path]} -eq 0 ]] || continue
-      attempted_paths+=("$poster_path")
-      extension=${poster_path:e:l}; [[ $extension == (jpg|jpeg|png|webp) ]] || extension=jpg
-      candidate="$stage/poster.$extension"
-      if "$services_dir/tmdb-tv.sh" image "$poster_path" "$candidate"; then
-        width=$(/usr/bin/sips -g pixelWidth "$candidate" 2>/dev/null | /usr/bin/awk '/pixelWidth/ {print $2}')
-        [[ $width == <-> && $width -ge $minimum_width ]] && { image_saved=true; break; }
+    initial_paths=("${poster_paths[@]}")
+    original_language=$(jq -r '.original_language // empty' "$stage/meta.json")
+    for phase in primary alternatives low-primary low-alternatives; do
+      if [[ $phase == alternatives ]]; then
+        poster_paths=("${(@f)$("$services_dir/tmdb-tv.sh" posters "$id" "$original_language" 2>/dev/null || true)}")
+      elif [[ $phase == low-primary ]]; then
+        poster_paths=("${initial_paths[@]}")
+        attempted_paths=()
+      elif [[ $phase == low-alternatives ]]; then
+        poster_paths=("${(@f)$(TMDB_MIN_POSTER_WIDTH=0 "$services_dir/tmdb-tv.sh" posters "$id" "$original_language" 2>/dev/null || true)}")
       fi
-      /bin/rm -f -- "$candidate"
+      for poster_path in "${poster_paths[@]}"; do
+        [[ -n $poster_path && ${attempted_paths[(Ie)$poster_path]} -eq 0 ]] || continue
+        attempted_paths+=("$poster_path")
+        extension=${poster_path:e:l}; [[ $extension == (jpg|jpeg|png|webp) ]] || extension=jpg
+        candidate="$stage/poster.$extension"
+        if "$services_dir/tmdb-tv.sh" image "$poster_path" "$candidate"; then
+          width=$(/usr/bin/sips -g pixelWidth "$candidate" 2>/dev/null | /usr/bin/awk '/pixelWidth/ {print $2}')
+          if [[ $width == <-> ]] && { [[ $width -ge $minimum_width ]] || [[ $phase == low-* && $width -gt 0 ]]; }; then
+            image_saved=true
+            if [[ $width -lt $minimum_width ]]; then
+              print -u2 "Avertissement : affiche de faible résolution ($width px de large)."
+              [[ -z ${ARTICLE_WARNING_LOG:-} ]] || print -r -- "Affiche de faible résolution ($width px de large)." >> "$ARTICLE_WARNING_LOG"
+              [[ -z ${ARTICLE_POSTER_LOG:-} ]] || print -r -- "$image_basename.${candidate:e:l}" > "$ARTICLE_POSTER_LOG"
+            fi
+            break
+          fi
+        fi
+        /bin/rm -f -- "$candidate"
+      done
+      $image_saved && break
     done
-    $image_saved || print -u2 "Avertissement : aucune affiche TMDB d'au moins $minimum_width px de large n'a été trouvée."
+    if ! $image_saved; then
+      print -u2 "Avertissement : aucune affiche TMDB n'a pu être téléchargée."
+      [[ -z ${ARTICLE_WARNING_LOG:-} ]] || print -r -- "Aucune affiche TMDB n'a pu être téléchargée." >> "$ARTICLE_WARNING_LOG"
+      [[ -z ${ARTICLE_POSTER_LOG:-} ]] || print -r -- "$image_basename.jpg" > "$ARTICLE_POSTER_LOG"
+    fi
   fi
 
   /bin/mkdir -p -- "$target"

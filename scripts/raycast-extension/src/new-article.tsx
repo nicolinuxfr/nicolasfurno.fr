@@ -41,7 +41,9 @@ type CreationResult = {
   path: string;
   directory: string;
   warnings?: string[];
+  lowResolutionPoster?: string;
 };
+type SeriesPoster = { path: string; width: number; height: number; language: string | null };
 type CreationPayload = {
   category: string;
   id: string;
@@ -642,7 +644,7 @@ function CreationView({
     };
   }, [root, payload, attempt]);
 
-  if (result) return <ResultView result={result} />;
+  if (result) return <ResultView result={result} root={root} slug={payload.slug} />;
   if (error) {
     return (
       <Detail
@@ -674,14 +676,15 @@ Les métadonnées et les images sont en cours de récupération.`}
   );
 }
 
-function ResultView({ result }: { result: CreationResult }) {
+function ResultView({ result, root, slug }: { result: CreationResult; root: string; slug: string }) {
   const created = result.status === "created";
+  const { push } = useNavigation();
   const warningDetails = result.warnings?.length
     ? `\n\n## À vérifier\n\n${result.warnings.map((warning) => `- ${warning}`).join("\n")}`
     : "";
   return (
     <Detail
-      markdown={`# ${created ? "Article créé" : "Article déjà présent"}\n\n\`${result.path}\`${warningDetails}`}
+      markdown={`# ${created ? "Article créé" : "Article déjà présent"}\n\n\`${result.path}\`${warningDetails}${result.lowResolutionPoster ? "\n\nVous pouvez choisir une affiche parmi les images disponibles." : ""}`}
       metadata={
         <Detail.Metadata>
           <Detail.Metadata.Label
@@ -696,6 +699,9 @@ function ResultView({ result }: { result: CreationResult }) {
       }
       actions={
         <ActionPanel>
+          {result.lowResolutionPoster ? (
+            <Action title="Choisir une autre affiche" icon={Icon.Image} onAction={() => push(<SeriesPosterGrid root={root} slug={slug} filename={result.lowResolutionPoster!} />)} />
+          ) : null}
           <Action.Open
             title="Ouvrir le dossier"
             target={result.directory}
@@ -718,5 +724,37 @@ function ResultView({ result }: { result: CreationResult }) {
         </ActionPanel>
       }
     />
+  );
+}
+
+function SeriesPosterGrid({ root, slug, filename }: { root: string; slug: string; filename: string }) {
+  const [posters, setPosters] = useState<SeriesPoster[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+  const { pop } = useNavigation();
+  useEffect(() => {
+    const controller = new AbortController();
+    runBackend<SeriesPoster[]>(root, "series-posters", { slug }, controller.signal)
+      .then(setPosters)
+      .catch((reason) => { if (!controller.signal.aborted) setError(errorMessage(reason)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [root, slug]);
+  return (
+    <Grid columns={3} isLoading={loading} navigationTitle="Choisir une affiche">
+      {error ? <Grid.EmptyView title="Affiches indisponibles" description={error} /> : null}
+      {!loading && !error && posters.length === 0 ? <Grid.EmptyView title="Aucune affiche disponible" /> : null}
+      {posters.map((poster) => (
+        <Grid.Item key={poster.path} content={`https://image.tmdb.org/t/p/w342${poster.path}`}
+          title={poster.language?.toUpperCase() ?? "Sans langue"} subtitle={`${poster.width} × ${poster.height}`}
+          actions={<ActionPanel><Action title="Utiliser cette affiche" onAction={async () => {
+            try {
+              await runBackend(root, "series-set-poster", { slug, filename, poster: poster.path });
+              await showToast({ style: Toast.Style.Success, title: "Affiche mise à jour" });
+              pop();
+            } catch (reason) { await showToast({ style: Toast.Style.Failure, title: "Affiche non enregistrée", message: errorMessage(reason) }); }
+          }} /></ActionPanel>} />
+      ))}
+    </Grid>
   );
 }

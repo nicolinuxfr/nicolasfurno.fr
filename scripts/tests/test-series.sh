@@ -41,6 +41,31 @@ jq -e '
 ' "${whole:h}/seasons.json" >/dev/null
 ! /usr/bin/grep -q '^saison:' "$whole"
 
+# Une série avec plusieurs saisons utilise une affiche générale alternative.
+print -r -- '{"posters":[{"file_path":"/plain.jpg","width":1000,"iso_639_1":null,"vote_average":0},{"file_path":"/french.jpg","width":1000,"iso_639_1":"fr","vote_average":0},{"file_path":"/english.jpg","width":1000,"iso_639_1":"en","vote_average":0},{"file_path":"/season-poster.jpg","width":1000,"iso_639_1":"es","vote_average":0}]}' > "$project/fixtures/posters-42.json"
+[[ $("$scripts_dir/services/tmdb-tv.sh" posters 42 es | tr '\n' ' ') == '/season-poster.jpg /english.jpg /french.jpg /plain.jpg ' ]]
+jq '.original_language = "es"' "$project/fixtures/series-42.json" > "$project/fixtures/series-42.tmp"
+/bin/mv "$project/fixtures/series-42.tmp" "$project/fixtures/series-42.json"
+/usr/bin/sips -s format jpeg -z 900 900 "$scripts_dir/../themes/nicolasfurno/static/img/icon-512.png" \
+  --out "$project/fixtures/image-poster.jpg" >/dev/null
+alternative=$(
+  "$scripts_dir/categories/serie.sh" generate --root "$project" --id 42 --network 'Test TV' \
+    --slug 'serie-affiche-alternative' --seasons all
+)
+alternative_width=$(/usr/bin/sips -g pixelWidth "${alternative:h}/serie-test.jpg" | /usr/bin/awk '/pixelWidth/ {print $2}')
+[[ "$alternative_width" == 1000 ]]
+
+# Si aucune affiche ne satisfait le seuil, conserver l'affiche principale.
+print -r -- '{"posters":[]}' > "$project/fixtures/posters-42.json"
+low=$(ARTICLE_POSTER_LOG="$project/poster-log" "$scripts_dir/categories/serie.sh" generate --root "$project" --id 42 --network 'Test TV' --slug 'serie-faible-resolution' --seasons all)
+[[ $(/usr/bin/sips -g pixelWidth "${low:h}/serie-test.jpg" | /usr/bin/awk '/pixelWidth/ {print $2}') == 900 ]]
+[[ $(cat "$project/poster-log") == serie-test.jpg ]]
+response=$(print '{"slug":"serie-faible-resolution"}' | ARTICLE_ROOT="$project" "$scripts_dir/article-cli.sh" series-posters)
+[[ $(print -r -- "$response" | jq -r '.ok') == true ]]
+response=$(print '{"slug":"serie-faible-resolution","filename":"serie-test.jpg","poster":"/season-poster.jpg"}' | ARTICLE_ROOT="$project" "$scripts_dir/article-cli.sh" series-set-poster)
+[[ $(print -r -- "$response" | jq -r '.ok') == true ]]
+[[ $(/usr/bin/sips -g pixelWidth "${low:h}/serie-test.jpg" | /usr/bin/awk '/pixelWidth/ {print $2}') == 1000 ]]
+
 # Une série à saison unique peut utiliser l'affiche de sa saison si celle de
 # la série est trop petite.
 jq '.seasons |= map(select(.season_number == 1))' "$project/fixtures/series-42.json" > "$project/fixtures/series-42.tmp"

@@ -16,7 +16,8 @@ output_file=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/nicolasfurno-output.XXXXXX")
 error_file=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/nicolasfurno-error.XXXXXX")
 prepare_log=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/nicolasfurno-prepare.XXXXXX")
 warning_log=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/nicolasfurno-warning.XXXXXX")
-trap '/bin/rm -f -- "$request_file" "$result_log" "$output_file" "$error_file" "$prepare_log" "$warning_log"' EXIT INT TERM
+poster_log=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/nicolasfurno-poster.XXXXXX")
+trap '/bin/rm -f -- "$request_file" "$result_log" "$output_file" "$error_file" "$prepare_log" "$warning_log" "$poster_log"' EXIT INT TERM
 /bin/cat > "$request_file"
 [[ -s $request_file ]] || print '{}' > "$request_file"
 
@@ -226,7 +227,7 @@ create_item() {
     runner=("$script_dir/categories/default.sh" "$category")
   fi
   if ARTICLE_ROOT="$repo_root" ARTICLE_NO_OPEN=true ARTICLE_RESULT_LOG="$result_log" \
-    ARTICLE_REQUEST_FILE="$request_file" ARTICLE_WARNING_LOG="$warning_log" GUM_BIN="$script_dir/lib/raycast-gum.sh" \
+    ARTICLE_REQUEST_FILE="$request_file" ARTICLE_WARNING_LOG="$warning_log" ARTICLE_POSTER_LOG="$poster_log" GUM_BIN="$script_dir/lib/raycast-gum.sh" \
     FZF_BIN="$script_dir/lib/raycast-fzf.sh" "${runner[@]}" >"$output_file" 2>&1; then
     :
   else
@@ -236,11 +237,43 @@ create_item() {
   fi
   if [[ -s $result_log ]]; then
     IFS=$'\t' read -r result_status article_path < "$result_log"
-    jq -cn --arg status "$result_status" --arg path "$article_path" --arg directory "${article_path:h}" --rawfile warning_text "$warning_log" '{status:$status,path:$path,directory:$directory,warnings:($warning_text|split("\n")|map(select(length>0)))}'
+    jq -cn --arg status "$result_status" --arg path "$article_path" --arg directory "${article_path:h}" --rawfile warning_text "$warning_log" --rawfile poster "$poster_log" '{status:$status,path:$path,directory:$directory,warnings:($warning_text|split("\n")|map(select(length>0))),lowResolutionPoster:($poster | rtrimstr("\n"))}'
   else
     print -u2 'Le script n’a retourné aucun article.'
     return 1
   fi
+}
+
+series_posters() {
+  local id language slug meta
+  slug=$(jq -r '.slug // ""' "$request_file")
+  [[ $slug =~ '^[a-z0-9]+(-[a-z0-9]+)*$' ]] || return 64
+  meta="$repo_root/content/serie/$slug/meta.json"
+  [[ -f $meta ]] || return 1
+  id=$(jq -r '.id // "" | tostring' "$meta")
+  language=$(jq -r '.original_language // ""' "$meta")
+  TMDB_MIN_POSTER_WIDTH=0 "$script_dir/services/tmdb-tv.sh" posters-json "$id" "$language"
+}
+
+series_set_poster() {
+  local slug filename remote target tmp format
+  slug=$(jq -r '.slug // ""' "$request_file")
+  filename=$(jq -r '.filename // ""' "$request_file")
+  remote=$(jq -r '.poster // ""' "$request_file")
+  [[ $slug =~ '^[a-z0-9]+(-[a-z0-9]+)*$' && $filename =~ '^[a-z0-9]+(-[a-z0-9]+)*\.(jpg|jpeg|png|webp)$' && $remote =~ '^/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$' ]] || { print -u2 'Affiche invalide.'; return 64; }
+  target="$repo_root/content/serie/$slug"
+  [[ -f "$target/index.md" ]] || { print -u2 'Article introuvable.'; return 1; }
+  tmp=$(/usr/bin/mktemp "${TMPDIR:-/tmp}/nicolasfurno-poster-image.XXXXXX")
+  if ! "$script_dir/services/tmdb-tv.sh" image "$remote" "$tmp"; then /bin/rm -f "$tmp"; return 1; fi
+  if ! /usr/bin/sips -g pixelWidth "$tmp" >/dev/null 2>&1; then /bin/rm -f "$tmp"; return 1; fi
+  if [[ ${remote:e} == ${filename:e} ]]; then
+    /bin/cp "$tmp" "$target/$filename"
+  else
+    format=${filename:e}; [[ $format == jpg ]] && format=jpeg
+    /usr/bin/sips -s format "$format" "$tmp" --out "$target/$filename" >/dev/null
+  fi
+  /bin/rm -f "$tmp"
+  print '{}'
 }
 
 run_operation() {
@@ -260,6 +293,8 @@ case $operation in
   search) run_operation search_failed search_rows ;;
   prepare) run_operation preparation_failed prepare_item ;;
   create) run_operation creation_failed create_item ;;
+  series-posters) run_operation posters_failed series_posters ;;
+  series-set-poster) run_operation poster_failed series_set_poster ;;
   check)
     [[ -f "$repo_root/hugo.toml" ]] || failure invalid_root 'Le dossier ne contient pas hugo.toml.'
     missing=()

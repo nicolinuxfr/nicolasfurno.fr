@@ -155,6 +155,22 @@ case "$command" in
       | canonical_json
     ;;
 
+  posters|posters-json)
+    id=${1:-}
+    original_language=${2:-}
+    validate_id "$id"
+    [[ -z $original_language || $original_language == [a-z][a-z] ]] || die 'Langue originale TMDB invalide.'
+    posters=$(request "posters-$id" "tv/$id/images" "include_image_language=${original_language:+$original_language,}en,fr,null" \
+      | jq -r --arg original "$original_language" --argjson minimum "${TMDB_MIN_POSTER_WIDTH:-1000}" '
+          [.posters[] | select(.width >= $minimum)]
+          | sort_by(if $original != "" and .iso_639_1 == $original then 0 elif .iso_639_1 == "en" then 1 elif .iso_639_1 == "fr" then 2 elif .iso_639_1 == null then 3 else 4 end, -.vote_average, -.width)')
+    if [[ $command == posters-json ]]; then
+      print -r -- "$posters" | jq -c '[.[] | {path: .file_path, width, height, language: .iso_639_1}]'
+    else
+      print -r -- "$posters" | jq -r '.[].file_path'
+    fi
+    ;;
+
   normalize-seasons)
     selection=$(/bin/cat)
     print -r -- "$selection" | /usr/bin/perl -Mstrict -Mwarnings -e '
